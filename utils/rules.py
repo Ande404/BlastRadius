@@ -8,11 +8,16 @@ import re
 import tarfile
 
 # ------------------------------------------------- 1. bots are not maintainers
-# GitHub Apps always end in "[bot]". These are bots that run on ordinary accounts.
+# GitHub Apps always end in "[bot]". Many bots run on ordinary accounts, usually with "bot",
+# "ci" or "automation" as a separate word in the name (pulumi-bot, k8s-ci-robot).
+BOT_WORDS = re.compile(r'(^|[-_])(bot|robot|ci|automation)([-_]|$)')
+# The rest, by hand. Includes AI coding agents, which push under their own account.
 BOT_ACCOUNTS = {
-    'dependabot-preview', 'greenkeeper', 'greenkeeperio-bot', 'renovate-bot', 'snyk-bot',
-    'semantic-release-bot', 'github-actions', 'web-flow', 'imgbot', 'allcontributors',
-    'typescript-bot', 'react-bot', 'babel-bot', 'eslintbot', 'prettier-bot', 'vercel-release-bot',
+    'copilot', 'claude', 'codex', 'robobun',
+    'workers-devprod', 'elasticmachine', 'rushbot', 'excalibot', 'astrobot-houston',
+    'newrelic-node-agent-team', 'aggitdeployment',
+    'greenkeeper', 'github-actions', 'web-flow', 'imgbot', 'allcontributors', 'dependabot-preview',
+    'eslintbot', 'antfubot', 'asyncstoragebot', 'invertasebot', 'openfeaturebot', 'sassbot', 'yarnbot',
 }
 
 
@@ -20,7 +25,7 @@ def is_bot(login):
     if not isinstance(login, str):      # pandas passes missing values as NaN
         return False
     login = login.lower()
-    return login.endswith('[bot]') or login in BOT_ACCOUNTS
+    return login.endswith('[bot]') or login in BOT_ACCOUNTS or bool(BOT_WORDS.search(login))
 
 
 # ------------------------------------------- 3. repo links, including monorepos

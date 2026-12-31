@@ -12,8 +12,12 @@ from utils.rules import (github_slug, in_range, is_affected, is_bot, looks_finis
 
 
 def test_bots():
-    assert is_bot('dependabot[bot]') and is_bot('Renovate-Bot')
-    assert not is_bot('talbot') and not is_bot('abbott') and not is_bot(None) and not is_bot(float('nan'))
+    for bot in ('dependabot[bot]', 'Renovate-Bot', 'facebook-github-bot', 'k8s-ci-robot',
+                'svc-cli-bot-jsforce', 'aws-cdk-automation', 'Copilot', 'AgGitDeployment'):
+        assert is_bot(bot), bot
+    for person in ('talbot', 'abbott', 'jordan-bott', 'carbonrobot', 'clauderic', 'lucia', 'cindy-ci1'):
+        assert not is_bot(person), person
+    assert not is_bot(None) and not is_bot(float('nan'))
 
 
 @pytest.mark.parametrize('url, slug', [

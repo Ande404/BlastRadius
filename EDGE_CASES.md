@@ -2,11 +2,11 @@
 
 **Status: approved and implemented on 2026-12-31.** The suggested solution was chosen for every case except 5, where the choice was to leave the packages out of the ranking. Case 11 needs no code until there is a backtest. The rules are in `utils/rules.py` and notebooks 01 and 03.
 
-Each case shows the chosen solution (marked ★) and the alternatives, with pros and cons. The counts come from a test set of 900 real npm packages crawled on 2026-12-31, starting from about 50 popular ones. They show rough scale, not exact rates for the full 10k.
+Each case shows the chosen solution (marked ★) and the alternatives, with pros and cons. The counts come from a test set of 900 real npm packages crawled on 2026-12-31, starting from about 50 popular ones. They show rough scale, not exact rates for the full 10k. Notes marked **First real run** use the real data for 10,000 packages, fetched the same day.
 
 | # | Edge case | Chosen solution | Affects | Effort |
 |---|---|---|---|---|
-| 1 | Bots counted as people | Drop `[bot]` accounts + a short list | Bus factor | Small |
+| 1 | Bots counted as people | Drop `[bot]` accounts, bot-like names and a short list | Bus factor | Small |
 | 2 | Drive-by contributors | Fewest people covering 50% of activity | Bus factor | Small |
 | 3 | Monorepos | Use the repo's people, flag it; fix the link parsing | Bus factor | Small |
 | 4 | Finished vs abandoned | Lower the staleness signals for tiny, stable packages | Abandonment | Medium |
@@ -26,9 +26,11 @@ Each case shows the chosen solution (marked ★) and the alternatives, with pros
 ### 1. Bots counted as people
 Dependabot or GitHub Actions pushing to a repo counts as an extra maintainer, so an abandoned project can look alive. In two sampled hours of GitHub activity, 16% and 20% of all pushes came from `[bot]` accounts.
 
-**★ Drop accounts ending in `[bot]`, plus a short hand-written list** (e.g. `renovate-bot`, `greenkeeper`)
+**★ Drop accounts ending in `[bot]`, names with "bot", "ci" or "automation" as a separate word, and a short hand-written list** that includes AI agents (e.g. `copilot`)
 - Pro: simple, easy to explain, catches the large majority.
 - Con: misses bots that run under ordinary-looking accounts; the list needs upkeep.
+
+**First real run.** Bots made up 31% of the rows (one row per repo, account and day). The first version of the rule missed dozens of them, including `Copilot`, which pushed to 317 repos, and `robobun`, which pushed to Bun on 342 days. That is why the rule now also looks at words in the name.
 
 **Alternatives**
 - *Detect bots by behaviour (pushes every day, at all hours).* Pro: finds hidden bots. Con: will wrongly remove some very active people; needs tuning.
@@ -85,7 +87,11 @@ A package with no usable GitHub data used to be scored as "one person, fully sil
 
 To limit that con, the packages are saved to an `unranked` table with the reason, counted and listed in the report, and explained at the top of the README.
 
-**What counts as missing:** no GitHub repo listed, a repo name that never appears in GitHub Archive (renamed or deleted), or no npm publisher data. A repo that *does* appear but has no human pushes is **not** missing data. It is truly silent, so it stays in and scores high for abandonment. Leaving those out would have hidden the most abandoned packages.
+**What counts as missing:** no GitHub repo listed, a repo that GitHub says is deleted or private, or no npm publisher data. A repo that still exists but has no human pushes is **not** missing data. It is truly silent, so it stays in and scores high for abandonment.
+
+**Corrected after the first real run.** We first treated a repo as missing when it never appeared in GitHub Archive, assuming it had been renamed or deleted. That caught 15% of packages. Checking 300 of those repos on GitHub showed that about 81% still existed under the same name, 15% had been renamed and 4% were gone. The rule would have hidden the most abandoned packages, so we now ask GitHub directly. With that change, 260 of 10,000 packages are left out: 194 list no repo, 42 have a deleted or private one, and 24 have no publisher data.
+
+**How long a quiet repo has been quiet.** When no person pushed during the window, we use GitHub's "last push" date if it falls before the window. That date does not say who pushed, so there are two more rules. If it falls inside the window and the archive shows no pushes at all, the archive missed it, and we use GitHub's date (211 packages). Otherwise we claim only what we know: quiet for the whole window.
 
 **Alternatives**
 - *Score from the known signals and show a confidence level.* Pro: keeps every package visible. Con: scores based on different signals are not fully comparable.
@@ -181,6 +187,8 @@ Old npm packages can contain capitals: `JSONStream` and `jsonstream` are differe
 
 **Alternatives**
 - *Keep lowercasing and drop duplicates.* Pro: tiny change. Con: silently loses a real package.
+
+**First real run.** GitHub logins have the opposite problem. Four people changed the capitals in their login during the year (`EFRAZER-oai` became `efrazer-oai`, for example) and were counted as two people each. Notebook 01 now lowercases logins before counting, and notebook 02 stops if two graph nodes share an id.
 
 ---
 
