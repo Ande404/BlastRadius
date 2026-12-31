@@ -15,10 +15,13 @@ load_dotenv(ROOT / '.env')
 
 # ---------------------------------------------------------------- run settings
 # USE_SAMPLE=true  -> 10k packages, fast, use this while developing
-# USE_SAMPLE=false -> 50k packages, the final run
+# USE_SAMPLE=false -> the whole npm-high-impact list (about 23k), the final run
 USE_SAMPLE = os.getenv('USE_SAMPLE', 'true').strip().lower() in ('1', 'true', 'yes')
 SAMPLE_SIZE = 10_000
-FULL_SIZE = 50_000
+
+# The list of packages to study. Pinned, so a rerun studies the same ones. A newer version
+# changes the GitHub query, which is then billed again.
+NPM_HIGH_IMPACT_VERSION = '1.14.0'   # 23,003 packages, published 2026-12-07
 
 # GitHub Archive has almost no push events on most days after 2026-09-01 (checked
 # 2026-12-31). Counting that gap as "silence" would make every repo look abandoned,
@@ -39,7 +42,7 @@ for _d in (RAW, PROCESSED, SAMPLE, FIGURES):
 
 
 def stage_path(name, sample=None):
-    """Path of a table that exists in both a 10k and a full version.
+    """Path of a table that has both a 10k and a full version.
 
     Sample and full runs never share a file, so one cannot overwrite the other.
     """

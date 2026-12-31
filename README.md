@@ -2,7 +2,7 @@
 
 **Which npm packages would do the most damage if they were abandoned or hijacked?**
 
-A modern JavaScript app pulls in hundreds of packages, many looked after by one person. BlastRadius maps the most depended-upon npm packages as a graph and scores each one on two separate risks:
+A modern JavaScript app pulls in hundreds of packages, many looked after by one person. BlastRadius maps the most used npm packages as a graph and scores each one on two separate risks:
 
 - **Abandonment:** if something breaks, would nobody be there to fix it?
 - **Takeover:** could one stolen account push malware to everyone downstream?
@@ -28,9 +28,10 @@ A repository we *can* see but that had no human activity is **not** left out. Th
 ## How it works
 
 ```
-deps.dev (BigQuery) ─── most depended-upon packages, stars ─┐
-GitHub Archive (BigQuery) ── who pushed, and when ──────────┼─► 01 ingest
+npm-high-impact ─── which ~23,000 packages to study ────────┐
 npm registry ─── publishers, releases, dependencies ────────┤
+GitHub Archive (BigQuery) ── who pushed, and when ──────────┼─► 01 ingest
+deps.dev (BigQuery) ─── GitHub stars, for context only ─────┤
 OSV ─── vulnerabilities and malware reports ────────────────┘
                                                                │
 02 build the graph (Spark GraphFrames)  ◄──────────────────────┘
@@ -66,7 +67,7 @@ cp .env.example .env        # fill in your project ID and Neo4j login
 .venv/bin/jupyter lab       # run notebooks 00 to 06 in order
 ```
 
-- **Size:** runs cover 10,000 packages by default. Set `USE_SAMPLE=false` in `.env` for 50,000.
+- **Size:** runs cover 10,000 packages by default. Set `USE_SAMPLE=false` in `.env` for the whole list of about 23,000.
 - **Cost:** BigQuery's first 1 TB each month is free. Every query prints its size first and is refused above `MAX_SCAN_GB` (200 by default). Results are saved, so a rerun is not billed again.
 - **Warning:** notebook 05 erases the Neo4j database it connects to before loading.
 
@@ -74,6 +75,7 @@ Tests for the rules: `.venv/bin/python -m pytest tests`
 
 ## Other limitations
 
+- **Only widely used packages are included.** The graph covers the [npm-high-impact](https://github.com/wooorm/npm-high-impact) list: over 1 million downloads a week, or at least 500 dependents. Dependents and importance are counted within that list, and download counts are inflated by automated builds.
 - **The weights are a judgement.** They have not been tested against past attacks. A backtest on data from before known incidents is the main next step.
 - **GitHub activity stops at August 2026.** GitHub Archive has almost no push events on most days after September 1, 2026, so activity is measured from September 2025 to August 2026.
 - **Pushes are not the whole story.** Whoever merges a pull request gets the credit, not its author. In a repository with many packages, each package gets the people of the whole repository.
