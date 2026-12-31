@@ -1,42 +1,123 @@
-from google.colab import drive, userdata
+"""Shared settings for every notebook: paths, secrets, date window, Spark session.
+
+Everything runs locally. Nothing here depends on Colab or Google Drive.
+"""
+import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 
-def initialize_project():
-    """
-    Mounts drive, authenticates Git, and sets up system paths.
-    """
-    # 1. Mount Drive
-    if not os.path.exists('/content/drive'):
-      drive.mount('/content/drive')
+from dotenv import load_dotenv
 
-    # 2. Retrieve Private Secrets
+ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / '.env')
+
+# ---------------------------------------------------------------- run settings
+# USE_SAMPLE=true  -> 10k packages, fast, use this while developing
+# USE_SAMPLE=false -> 50k packages, the final run
+USE_SAMPLE = os.getenv('USE_SAMPLE', 'true').strip().lower() in ('1', 'true', 'yes')
+SAMPLE_SIZE = 10_000
+FULL_SIZE = 50_000
+
+# GitHub Archive has almost no push events on most days after 2026-09-01 (checked
+# 2026-12-31). Counting that gap as "silence" would make every repo look abandoned,
+# so the 12-month window ends at the last healthy month. Move it forward only after
+# checking coverage; notebook 01 prints the days that have no data.
+COMMIT_WINDOW_FIRST_MONTH = '2025-09'
+COMMIT_WINDOW_LAST_MONTH = '2026-08'
+
+# BigQuery bills by the size of the columns read. Queries above this are refused.
+MAX_SCAN_GB = float(os.getenv('MAX_SCAN_GB', '200'))
+
+# ----------------------------------------------------------------------- paths
+DATA = Path(os.getenv('BLAST_RADIUS_DATA') or ROOT / 'data')
+RAW, PROCESSED, SAMPLE = DATA / 'raw', DATA / 'processed', DATA / 'sample'
+FIGURES = DATA / 'figures'
+for _d in (RAW, PROCESSED, SAMPLE, FIGURES):
+    _d.mkdir(parents=True, exist_ok=True)
+
+
+def stage_path(name, sample=None):
+    """Path of a table that exists in both a 10k and a full version.
+
+    Sample and full runs never share a file, so one cannot overwrite the other.
+    """
+    sample = USE_SAMPLE if sample is None else sample
+    return str(SAMPLE / f'{name}_10k.parquet' if sample else PROCESSED / f'{name}.parquet')
+
+
+def shared_path(name):
+    """Path of a table that is the same for sample and full runs."""
+    return str(PROCESSED / f'{name}.parquet')
+
+
+SNAPSHOT_FILE = DATA / 'snapshot.json'
+
+
+def load_snapshot():
+    """Dates the data describes. Ages are measured from these, not from today,
+    so rerunning the analysis next month on the same data gives the same scores."""
+    return json.loads(SNAPSHOT_FILE.read_text())
+
+
+# --------------------------------------------------------------------- secrets
+def get_secret(key):
+    value = os.getenv(key)
+    if not value:
+        raise EnvironmentError(
+            f"'{key}' is not set. Copy .env.example to {ROOT / '.env'} and fill it in.")
+    return value
+
+
+# ----------------------------------------------------------------------- Spark
+SPARK_JAVA_VERSIONS = ('17', '21', '25')   # what Spark 4.3 supports
+
+
+def _java_major(home):
     try:
-        GIT_TOKEN = userdata.get('BLAST-RADIUS-TOKEN')
-        GIT_NAME = userdata.get('GIT_NAME')
-        REPO_NAME = "BlastRadius"
-        GIT_EMAIL = userdata.get('GIT_EMAIL')
-        PROJECT_ROOT = userdata.get('BLAST_RADIUS_PATH')
-    except userdata.SecretNotFoundError as SNFE:
-        print(f'Error: Add all required KEYS to the Colab Secrets tab first! {SNFE}')
-        return
-    except userdata.NotebookAccessError as NAE:
-        print(f'Error: Unable to access notebook! {NAE}')
-        return
+        out = subprocess.run([str(Path(home) / 'bin/java'), '-version'],
+                             capture_output=True, text=True).stderr
+        return out.split('"')[1].split('.')[0]
+    except (OSError, IndexError):
+        return None
 
-    # 3. Project Paths
-    # Adjust this path if your shared folder name is different
-    # PROJECT_ROOT = f"/content/drive/MyDrive/folder_name/{REPO_NAME}"
-    
-    if PROJECT_ROOT not in sys.path:
-        sys.path.append(os.path.join(PROJECT_ROOT, '/notebooks'))
-    
-    os.chdir(PROJECT_ROOT)
 
-    # 4. Safe Git Configuration
-    os.system(f"git remote set-url origin https://{GIT_TOKEN}@github.com/{GIT_NAME}/{REPO_NAME}.git")
-    os.system(f"git config --global user.email '{GIT_EMAIL}'")
-    os.system(f"git config --global user.name '{GIT_NAME}'")
+def find_java():
+    """Return a JAVA_HOME that Spark supports, preferring the one already set."""
+    candidates = [os.getenv('JAVA_HOME')]
+    for version in SPARK_JAVA_VERSIONS:
+        candidates += [f'/opt/homebrew/opt/openjdk@{version}', f'/usr/local/opt/openjdk@{version}',
+                       f'/usr/lib/jvm/java-{version}-openjdk-amd64']
+    for home in candidates:
+        if home and _java_major(home) in SPARK_JAVA_VERSIONS:
+            return home
+    raise EnvironmentError('Spark needs Java 17, 21 or 25. On a Mac: brew install openjdk@21')
 
-    print(f"Authenticated as: {GIT_NAME}")
-    print(f"Working Directory: {os.getcwd()}")
+
+def get_spark(app_name, memory=None):
+    os.environ['JAVA_HOME'] = find_java()
+    os.environ['PYSPARK_PYTHON'] = sys.executable        # workers use this same venv
+    os.environ['SPARK_LOCAL_IP'] = '127.0.0.1'
+    # UDFs run in separate worker processes, which must also be able to import utils/
+    if str(ROOT) not in os.environ.get('PYTHONPATH', '').split(os.pathsep):
+        os.environ['PYTHONPATH'] = os.pathsep.join(
+            filter(None, [str(ROOT), os.environ.get('PYTHONPATH')]))
+    from pyspark.sql import SparkSession
+    spark = (
+        SparkSession.builder
+        .appName(app_name)
+        .master('local[*]')                              # one JVM, one thread per core
+        # Only listen on this machine: no firewall popup, nothing exposed to the network
+        .config('spark.driver.host', '127.0.0.1')
+        .config('spark.driver.bindAddress', '127.0.0.1')
+        .config('spark.driver.memory', memory or os.getenv('SPARK_MEMORY', '6g'))
+        # The default of 200 is for clusters. On one laptop it just creates tiny tasks.
+        .config('spark.sql.shuffle.partitions', '16')
+        .config('spark.sql.session.timeZone', 'UTC')
+        # GraphFrames is a JVM library: Spark downloads this JAR on first use
+        .config('spark.jars.packages', 'io.graphframes:graphframes-spark4_2.13:0.12.3')
+        .getOrCreate()
+    )
+    spark.sparkContext.setLogLevel('ERROR')
+    return spark
