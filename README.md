@@ -2,12 +2,12 @@
 
 **Which npm packages would do the most damage if they were abandoned or hijacked?**
 
-A modern JavaScript app pulls in hundreds of packages, many looked after by one person. BlastRadius maps the most used npm packages as a graph and scores each one on two separate risks:
+A modern JavaScript app pulls in hundreds of packages, many looked after by one person. BlastRadius maps the most used npm packages as a graph and scores each one on two separate questions:
 
-- **Abandonment:** if something breaks, would nobody be there to fix it?
-- **Takeover:** could one stolen account push malware to everyone downstream?
+- **Abandonment:** if this breaks, will anyone fix it?
+- **Takeover impact:** if this is hijacked, how far does the damage spread?
 
-They are kept apart because they point at different packages. A very active solo maintainer is a low abandonment risk but a high takeover risk.
+They are kept apart because they point at different packages. A very active solo maintainer is a low abandonment risk, yet hijacking that package could do a lot of damage.
 
 ## Known blind spot: some packages are not ranked
 
@@ -37,24 +37,34 @@ GitHub Archive (BigQuery) ── who pushed, and when ────────�
 OSV ─── vulnerabilities and malware reports ────────────────┘
                                                                │
 02 build the graph (Spark GraphFrames)  ◄──────────────────────┘
-03 PageRank, bus factor, account reach → two sub-scores
+03 PageRank, bus factor, account reach → two scores
 04 what sits downstream of the riskiest packages
 05 load the riskiest part into Neo4j to explore
 06 report
 ```
 
-Each score is `importance × fragility`, from 0 to 1.
+Both scores run from 0 to 1 and start from **importance**: PageRank on a log scale, or how much of the ecosystem leans on this package.
 
-- **Importance** is PageRank on a log scale: how much of the ecosystem leans on this package.
-- **Fragility** is a weighted average:
+```
+abandonment     = importance × fragility
+takeover impact = importance × (1 + account reach) / 2
+```
 
-| Signal | Abandonment | Takeover |
-|---|---|---|
-| Time since the last human push | 0.50 | |
-| Time since the last npm release | 0.25 | |
-| How few people do half the work (bus factor) | 0.25 | 0.20 |
-| How few people can publish | | 0.50 |
-| How much else one publisher account controls | | 0.30 |
+**Fragility** is a weighted average:
+
+| Signal | Weight |
+|---|---|
+| Time since the last human push | 0.50 |
+| Time since the last npm release | 0.25 |
+| How few people do half the work (bus factor) | 0.25 |
+
+**Account reach** is how much else the same publisher account controls, from 0 to 1. The `1` stands for the package itself, so reach can at most double the result.
+
+### Why we do not score how easy a takeover is
+
+Takeover impact measures **damage, not likelihood**. Whether an account or release pipeline is well protected (where its credentials are kept, how often they change) cannot be seen from outside. The public signals do not settle it either: attackers have come in through a phished personal account (`chalk`), a leftover token (`axios`) and a release pipeline (AsyncAPI). A short publisher list can mean good security or one overworked person, so we show the number of publishers but do not score it.
+
+### Details
 
 **How long has a repository been quiet?** We count from the last push by a person. If nobody pushed during the 12 months, we use GitHub's own "last push" date when it is older than that. If GitHub shows a push after the 12 months, we count the repository as quiet for the full year.
 
@@ -81,13 +91,13 @@ Tests for the rules: `.venv/bin/python -m pytest tests`
 ## Other limitations
 
 - **Only widely used packages are included.** The graph covers the [npm-high-impact](https://github.com/wooorm/npm-high-impact) list: over 1 million downloads a week, or at least 500 dependents. Dependents and importance are counted within that list, and download counts are inflated by automated builds.
-- **The weights are a judgement.** They have not been tested against past attacks. A backtest on data from before known incidents is the main next step.
+- **The weights are a judgement**, and so is counting account reach as much as the package itself. They have not been tested against past incidents. A backtest on older data is the main next step.
 - **GitHub activity stops at July 2026.** Since mid-August 2026, GitHub Archive is missing most push events on many days, so activity is measured from August 2025 to July 2026. October 9 to 14, 2025 also has very little data.
 - **GitHub Archive misses some pushes on normal days too.** For 211 of the 10,000 packages, GitHub reports a push inside the window that the archive does not have; we use GitHub's date for those. Another 740 show no pushes in the window but were pushed to after it. They count as quiet for a year, which may be too harsh for some.
 - **Some bots will slip through.** Bots on ordinary accounts are found by name or from a hand-made list. Notebook 01 prints the accounts that push to the most repositories, to help spot new ones.
 - **Pushes are not the whole story.** Whoever merges a pull request gets the credit, not its author. In a repository with many packages, each package gets the people of the whole repository.
-- **More publishers is not always safer.** We treat extra publishers as good, but each is also one more account to phish.
+- **Takeover impact does not say who will be attacked.** `axios` was really hijacked in 2026, yet it scores low because its publisher controls nothing else on our list. The score also follows importance closely.
 - **"Looks finished" is our own rule**, and so is the hand-made list of shared company accounts.
-- **Account reach measures damage, not trust.** A high value means a stolen account would hurt, not that its owner is careless.
+- **Account reach says nothing about trust.** A high value means a stolen account would hurt, not that its owner is careless.
 - **Only the latest version is checked for vulnerabilities.** Anyone still installing an older version may be exposed.
 - **npm only.**
