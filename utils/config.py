@@ -15,17 +15,20 @@ load_dotenv(ROOT / '.env')
 
 # ---------------------------------------------------------------- run settings
 # USE_SAMPLE=true  -> 10k packages, fast, use this while developing
-# USE_SAMPLE=false -> 50k packages, the final run
+# USE_SAMPLE=false -> the whole npm-high-impact list (about 23k), the final run
 USE_SAMPLE = os.getenv('USE_SAMPLE', 'true').strip().lower() in ('1', 'true', 'yes')
 SAMPLE_SIZE = 10_000
-FULL_SIZE = 50_000
 
-# GitHub Archive has almost no push events on most days after 2026-09-01 (checked
-# 2026-12-31). Counting that gap as "silence" would make every repo look abandoned,
-# so the 12-month window ends at the last healthy month. Move it forward only after
-# checking coverage; notebook 01 prints the days that have no data.
-COMMIT_WINDOW_FIRST_MONTH = '2025-09'
-COMMIT_WINDOW_LAST_MONTH = '2026-08'
+# The list of packages to study. Pinned, so a rerun studies the same ones. A newer version
+# changes the GitHub query, which is then billed again.
+NPM_HIGH_IMPACT_VERSION = '1.14.0'   # 23,003 packages, published 2026-12-07
+
+# GitHub Archive has holes. Since mid-August 2026 many days are missing most or all push
+# events (checked 2026-12-31 on our own query results). Counting that gap as "silence" would
+# make every repo look abandoned, so the 12-month window ends at the last complete month.
+# Notebook 01 lists the days with little data; check that before moving the window.
+COMMIT_WINDOW_FIRST_MONTH = '2025-08'
+COMMIT_WINDOW_LAST_MONTH = '2026-07'
 
 # BigQuery bills by the size of the columns read. Queries above this are refused.
 MAX_SCAN_GB = float(os.getenv('MAX_SCAN_GB', '200'))
@@ -39,7 +42,7 @@ for _d in (RAW, PROCESSED, SAMPLE, FIGURES):
 
 
 def stage_path(name, sample=None):
-    """Path of a table that exists in both a 10k and a full version.
+    """Path of a table that has both a 10k and a full version.
 
     Sample and full runs never share a file, so one cannot overwrite the other.
     """
@@ -68,6 +71,19 @@ def get_secret(key):
         raise EnvironmentError(
             f"'{key}' is not set. Copy .env.example to {ROOT / '.env'} and fill it in.")
     return value
+
+
+def get_github_token():
+    """GITHUB_TOKEN from .env, or the login of the GitHub CLI. Only used to read public data."""
+    token = os.getenv('GITHUB_TOKEN')
+    if not token:
+        try:
+            token = subprocess.run(['gh', 'auth', 'token'], capture_output=True, text=True).stdout.strip()
+        except OSError:
+            pass
+    if not token:
+        raise EnvironmentError('No GitHub login found. Run "gh auth login", or set GITHUB_TOKEN in .env.')
+    return token
 
 
 # ----------------------------------------------------------------------- Spark

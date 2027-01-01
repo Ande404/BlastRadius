@@ -1,12 +1,12 @@
 # Edge cases: decisions
 
-**Status: approved and implemented on 2026-12-31.** The suggested solution was chosen for every case except 5, where the choice was to leave the packages out of the ranking. Case 11 needs no code until there is a backtest. The rules are in `utils/rules.py` and notebooks 01 and 03.
+**Status: approved and implemented on 2026-12-31.** The suggested solution was chosen for every case except 5, where the choice was to leave the packages out of the ranking. Case 11 was settled later the same day, when the takeover score became *takeover impact*. The rules are in `utils/rules.py` and notebooks 01 and 03.
 
-Each case shows the chosen solution (marked ★) and the alternatives, with pros and cons. The counts come from a test set of 900 real npm packages crawled on 2026-12-31, starting from about 50 popular ones. They show rough scale, not exact rates for the full 10k.
+Each case shows the chosen solution (marked ★) and the alternatives, with pros and cons. The counts come from a test set of 900 real npm packages crawled on 2026-12-31, starting from about 50 popular ones. They show rough scale, not exact rates for the full 10k. Notes marked **First real run** use the real data for 10,000 packages, fetched the same day.
 
 | # | Edge case | Chosen solution | Affects | Effort |
 |---|---|---|---|---|
-| 1 | Bots counted as people | Drop `[bot]` accounts + a short list | Bus factor | Small |
+| 1 | Bots counted as people | Drop `[bot]` accounts, bot-like names and a short list | Bus factor | Small |
 | 2 | Drive-by contributors | Fewest people covering 50% of activity | Bus factor | Small |
 | 3 | Monorepos | Use the repo's people, flag it; fix the link parsing | Bus factor | Small |
 | 4 | Finished vs abandoned | Lower the staleness signals for tiny, stable packages | Abandonment | Medium |
@@ -14,9 +14,9 @@ Each case shows the chosen solution (marked ★) and the alternatives, with pros
 | 6 | Old, fixed vulnerabilities | Check the latest version against the affected range | CVE flag | Medium |
 | 7 | Malware and withdrawn records | Separate malware flag; drop withdrawn | CVE flag | Small |
 | 8 | Dependencies from old versions | Use only each package's latest version | PageRank | Small |
-| 9 | One account controls many packages | Add "account reach" to the takeover score | Takeover | Medium |
+| 9 | One account controls many packages | Add "account reach" to takeover impact | Takeover | Medium |
 | 10 | Organisation and bot publishers | Label known shared accounts; scores stay the same | Takeover | Small |
-| 11 | More publishers is not always safer | Keep the current rule, document it, test it in the backtest | Takeover | None now |
+| 11 | More publishers is not always safer | Stop scoring it; measure damage, not likelihood | Takeover | Small |
 | 12 | Names that differ only by capitals | Stop lowercasing package names | All joins | Small |
 
 ---
@@ -26,9 +26,11 @@ Each case shows the chosen solution (marked ★) and the alternatives, with pros
 ### 1. Bots counted as people
 Dependabot or GitHub Actions pushing to a repo counts as an extra maintainer, so an abandoned project can look alive. In two sampled hours of GitHub activity, 16% and 20% of all pushes came from `[bot]` accounts.
 
-**★ Drop accounts ending in `[bot]`, plus a short hand-written list** (e.g. `renovate-bot`, `greenkeeper`)
+**★ Drop accounts ending in `[bot]`, names with "bot", "ci" or "automation" as a separate word, and a short hand-written list** that includes AI agents (e.g. `copilot`)
 - Pro: simple, easy to explain, catches the large majority.
 - Con: misses bots that run under ordinary-looking accounts; the list needs upkeep.
+
+**First real run.** Bots made up 31% of the rows (one row per repo, account and day). The first version of the rule missed dozens of them, including `Copilot`, which pushed to 317 repos, and `robobun`, which pushed to Bun on 342 days. That is why the rule now also looks at words in the name.
 
 **Alternatives**
 - *Detect bots by behaviour (pushes every day, at all hours).* Pro: finds hidden bots. Con: will wrongly remove some very active people; needs tuning.
@@ -69,7 +71,7 @@ Some packages are tiny and complete, so silence is normal. 478 of 900 had no rel
 
 **★ Reduce the staleness signals when a package looks finished:** at most 1 dependency, at most 20 KB, version 1.0 or later, not deprecated, no open vulnerability. Staleness then counts half
 - Pro: removes the most obvious false alarms while keeping risky silent packages high.
-- Con: "looks finished" is our own rule. It lowers only the abandonment score: a finished package can still be hijacked, so takeover must not change.
+- Con: "looks finished" is our own rule. It lowers only the abandonment score: a finished package can still be hijacked, so takeover impact must not change.
 
 **Alternatives**
 - *Use open, unanswered issues and pull requests.* Pro: best evidence that someone is needed but absent. Con: more data to fetch, and issue activity in GitHub Archive has the same recent-gap risk as pushes.
@@ -85,7 +87,11 @@ A package with no usable GitHub data used to be scored as "one person, fully sil
 
 To limit that con, the packages are saved to an `unranked` table with the reason, counted and listed in the report, and explained at the top of the README.
 
-**What counts as missing:** no GitHub repo listed, a repo name that never appears in GitHub Archive (renamed or deleted), or no npm publisher data. A repo that *does* appear but has no human pushes is **not** missing data. It is truly silent, so it stays in and scores high for abandonment. Leaving those out would have hidden the most abandoned packages.
+**What counts as missing:** no GitHub repo listed, a repo that GitHub says is deleted or private, or no npm publisher data. A repo that still exists but has no human pushes is **not** missing data. It is truly silent, so it stays in and scores high for abandonment.
+
+**Corrected after the first real run.** We first treated a repo as missing when it never appeared in GitHub Archive, assuming it had been renamed or deleted. That caught 15% of packages. Checking 300 of those repos on GitHub showed that about 81% still existed under the same name, 15% had been renamed and 4% were gone. The rule would have hidden the most abandoned packages, so we now ask GitHub directly. With that change, 260 of 10,000 packages are left out: 194 list no repo, 42 have a deleted or private one, and 24 have no publisher data.
+
+**How long a quiet repo has been quiet.** When no person pushed during the window, we use GitHub's "last push" date if it falls before the window. That date does not say who pushed, so there are two more rules. If it falls inside the window and the archive shows no pushes at all, the archive missed it, and we use GitHub's date (211 packages). Otherwise we claim only what we know: quiet for the whole window.
 
 **Alternatives**
 - *Score from the known signals and show a confidence level.* Pro: keeps every package visible. Con: scores based on different signals are not fully comparable.
@@ -111,7 +117,7 @@ Any past advisory flags a package forever. 123 of the 900 have one, but only **1
 226,543 of the 235,092 records in the feed are **malicious package** reports. They carry no severity, so the most serious type is stored as "UNKNOWN", the lowest. 23 of our 900 have one, including `chalk`, `debug` and `axios`. Another 782 records were withdrawn, meaning retracted.
 
 **★ Drop withdrawn records; keep malware in its own `was_compromised` flag with the date**
-- Pro: no mixing of "has a bug" with "was hijacked". The list of past hijacks also gives us the answers to test the takeover score against.
+- Pro: no mixing of "has a bug" with "was hijacked". The list of past hijacks also gives us real cases to compare the scores with.
 - Con: one more column to explain. Some records cover a package that was malicious from the start, not hijacked.
 
 **Alternatives**
@@ -140,11 +146,11 @@ The edge query mixes every version ever published. If a package dropped `lodash`
 ## New cases found while testing
 
 ### 9. One account controls many packages
-The takeover score looks at each package alone. In the test set one account (`sindresorhus`) can publish 76 of the 900 packages, and `ljharb` 66. Stealing one such account hits all of them at once.
+The first takeover score looked at each package alone. In the test set one account (`sindresorhus`) can publish 76 of the 900 packages, and `ljharb` 66. Stealing one such account hits all of them at once.
 
 **★ Add an "account reach" signal:** the total importance of the other packages one publisher account controls, using the publisher with the widest reach
 - Pro: captures how the largest npm attacks spread. Another good graph exercise in Spark, and strong material for the report.
-- Con: raises the score of trusted, careful maintainers. The report should say it measures *impact if stolen*, not trust. Needs a new weight (0.30 of the takeover score).
+- Con: raises the score of trusted, careful maintainers. The report should say it measures *impact if stolen*, not trust. How much it counts is a judgement: it can at most double the result (see case 11).
 
 **Alternatives**
 - *A separate leaderboard of accounts, leaving scores alone.* Pro: very clear, no formula change. Con: package scores still miss it. Naming individuals as risks also needs care.
@@ -162,15 +168,22 @@ All 25 single-publisher packages from DefinitelyTyped (`@types/...`) are publish
 - *Leave as is.* Pro: technically one account *is* one point of failure. Con: `@types/node` near the top will look like a mistake to readers.
 
 ### 11. More publishers is not always safer
-We treat few publishers as risky. But each extra publisher is also one more account that can be phished.
+We first treated few publishers as risky, and gave that half the weight of the takeover score. But a short list also means fewer accounts to steal, and many large projects publish through service accounts or automated pipelines.
 
-**★ Keep the current rule, say so in the report, and let the backtest decide**
-- Pro: no guessing; we change it only on evidence.
-- Con: the takeover score rests on an unproven assumption until then.
+**★ Stop scoring how easy a takeover is, and measure how much damage it would do:** `takeover impact = importance × (1 + account reach) / 2`
+- Pro: every part can be measured and explained. No guessing about security we cannot see.
+- Con: it does not say who is likely to be attacked. `axios` was really hijacked, but falls from rank 372 to 1,030, because its publisher controls nothing else on our list. The score also follows importance closely.
+
+**What we found.** We cannot see where credentials are kept or how often they change. Publisher lists mix people and service accounts: `typescript` lists seven accounts, at least three of them service accounts. And attackers have got in every way: a phished personal account (`chalk`), a leftover token (`axios`) and a release pipeline (AsyncAPI).
+
+**Also dropped**
+- *Few people working on the code, as a takeover signal.* The idea was "fewer people to notice a bad release", but the signal only counts who pushes to GitHub. The malicious `chalk` and `axios` releases went straight to npm. It still counts for abandonment.
+- *Orphan risk (few publishers and no release for a year).* It relied on the same publisher count, flagged 2,983 of 9,740 packages, and 51 of its top 100 look simply finished. Abandonment already covers release age and team size.
 
 **Alternatives**
-- *U-shape: 1 is risky, 2–5 is best, many is risky again.* Pro: probably closer to the truth. Con: we would be inventing the numbers.
-- *Two signals: "no backup person" and "many ways in".* Pro: clearest logic. Con: they pull in opposite directions, so the weights matter even more.
+- *Score the publishing method (pipeline, service account, personal account).* Pro: npm records it. Con: we have no evidence for which is safer.
+- *Importance × account reach.* Pro: simplest. Con: gives zero to any package whose publisher controls nothing else, including `axios`.
+- *U-shape: 1 publisher is risky, 2–5 is best, many is risky again.* Pro: sounds plausible. Con: we would be inventing the numbers.
 
 ### 12. Names that differ only by capitals
 Old npm packages can contain capitals: `JSONStream` and `jsonstream` are different packages. We lowercase everything, which would merge them.
@@ -182,8 +195,10 @@ Old npm packages can contain capitals: `JSONStream` and `jsonstream` are differe
 **Alternatives**
 - *Keep lowercasing and drop duplicates.* Pro: tiny change. Con: silently loses a real package.
 
+**First real run.** GitHub logins have the opposite problem. Four people changed the capitals in their login during the year (`EFRAZER-oai` became `efrazer-oai`, for example) and were counted as two people each. Notebook 01 now lowercases logins before counting, and notebook 02 stops if two graph nodes share an id.
+
 ---
 
 ## Still to do
 
-**Backtest.** Rebuild the scores from data that predates known attacks and see whether those packages ranked high. This settles case 11 and checks the weights. It needs older GitHub and dependency data, so it needs its own BigQuery budget check.
+**Backtest.** Rebuild the scores from data that predates known attacks and see whether abandoned packages ranked high for abandonment. Takeover impact does not predict attacks, so past hijacks can only show how far the damage would have spread. It needs older GitHub and dependency data, so it needs its own BigQuery budget check.

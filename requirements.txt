@@ -19,5 +19,6 @@ tqdm==4.70.2
 python-dotenv==1.2.5
 jupyterlab==4.7.0
 ipykernel==7.4.0
+ipywidgets==8.1.9
 nbconvert==7.18.0
 pytest==9.2.0
