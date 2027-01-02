@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import warnings
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -55,6 +56,16 @@ def stage_path(name, sample=None):
 def shared_path(name):
     """Path of a table that is the same for sample and full runs."""
     return str(PROCESSED / f'{name}.parquet')
+
+
+def month_path(filename):
+    """Path of a download that belongs to one month, such as data/raw/2026-12/npm_records.jsonl.
+
+    A new month starts with an empty folder, so old answers are never mixed with new ones.
+    """
+    folder = RAW / commit_window()[1][:7]
+    folder.mkdir(exist_ok=True)
+    return folder / filename
 
 
 SNAPSHOT_FILE = DATA / 'snapshot.json'
@@ -121,6 +132,8 @@ def get_spark(app_name, memory=None):
     if str(ROOT) not in os.environ.get('PYTHONPATH', '').split(os.pathsep):
         os.environ['PYTHONPATH'] = os.pathsep.join(
             filter(None, [str(ROOT), os.environ.get('PYTHONPATH')]))
+    # PySpark 4.3 warns about pandas 3 on every conversion. Our results are checked in the tests.
+    warnings.filterwarnings('ignore', message='PySpark does not yet fully support pandas')
     from pyspark.sql import SparkSession
     spark = (
         SparkSession.builder
@@ -133,6 +146,7 @@ def get_spark(app_name, memory=None):
         # The default of 200 is for clusters. On one laptop it just creates tiny tasks.
         .config('spark.sql.shuffle.partitions', '16')
         .config('spark.sql.session.timeZone', 'UTC')
+        .config('spark.ui.showConsoleProgress', 'false')
         # GraphFrames is a JVM library: Spark downloads this JAR on first use
         .config('spark.jars.packages', 'io.graphframes:graphframes-spark4_2.13:0.12.3')
         .getOrCreate()

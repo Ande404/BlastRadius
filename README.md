@@ -77,15 +77,26 @@ You need Python 3.11+, Java 17, 21 or 25, a GitHub login (`gh auth login`, or `G
 python3.11 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env        # fill in your Neo4j login
-.venv/bin/jupyter lab       # run notebooks 00 to 06 in order
+.venv/bin/python -m pipeline.run       # everything up to the scores, in one go
+.venv/bin/jupyter lab                  # or run notebooks 00 to 06 in order
 ```
+
+The code lives in `pipeline/`, one file per stage. Notebooks 01 to 04 run those same stages, show the code and explain the choices. Notebook 05 loads Neo4j and 06 is the report.
+
+| File | Stage |
+|---|---|
+| `pipeline/ingest.py`, `pipeline/activity.py` | Download from npm, GitHub and OSV, and build the tables |
+| `pipeline/graph.py` | Build the graph (Spark) |
+| `pipeline/score.py` | PageRank, bus factor, account reach and the two scores (Spark) |
+| `pipeline/enrich.py` | Add vulnerabilities, count what sits downstream |
+| `utils/rules.py` | The edge-case rules, in plain Python |
 
 - **Size:** runs cover 10,000 packages by default. Set `USE_SAMPLE=false` in `.env` for the whole list of about 23,000.
 - **Cost:** nothing. npm, GitHub and OSV are free to read. Asking GitHub about 10,000 packages takes about 12 minutes and uses a small part of your hourly allowance.
-- **Fresh data:** npm and GitHub answers are saved, so a rerun continues where it stopped. To fetch them again, delete `npm_records.jsonl` and `github_repos.jsonl` in `data/raw/`. Activity always covers the last 12 complete months; set `COMMIT_WINDOW_LAST_MONTH` in `.env` to repeat an older run.
+- **Fresh data:** npm and GitHub answers are saved, so a rerun continues where it stopped. They are kept per month, in folders such as `data/raw/2026-12/`, and a new month starts from fresh downloads. Activity always covers the last 12 complete months; set `COMMIT_WINDOW_LAST_MONTH` in `.env` to repeat an older run.
 - **Warning:** notebook 05 erases the Neo4j database it connects to before loading.
 
-Tests for the rules: `.venv/bin/python -m pytest tests`
+Tests: `.venv/bin/python -m pytest tests`
 
 ## Other limitations
 
