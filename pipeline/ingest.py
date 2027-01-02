@@ -192,7 +192,7 @@ def _ask_github(slugs, token):
             raise activity.GitHubError('GitHub rejected the login. Run "gh auth login" again.')
         if r.ok and r.json().get('data'):
             break
-        time.sleep(int(r.headers.get('Retry-After', 5 * 2 ** attempt)))
+        time.sleep(activity.seconds_to_wait(r, 5 * 2 ** attempt))
     else:
         return []                     # these stay unanswered; run again to retry
 

@@ -110,3 +110,29 @@ def test_window_is_the_last_12_complete_months(today, window, monkeypatch):
 def test_window_can_be_fixed(monkeypatch):
     monkeypatch.setenv('COMMIT_WINDOW_LAST_MONTH', '2026-12')
     assert commit_window(date(2030, 1, 1)) == ('2026-01-01', '2026-12-31')
+
+
+class Answer:
+    def __init__(self, body, status=200, **headers):
+        self.status_code, self.ok, self.body, self.headers = status, status < 400, body, headers
+
+    def json(self):
+        return self.body
+
+
+@pytest.mark.parametrize('refusal', [
+    Answer({'errors': [{'type': 'RATE_LIMITED'}]}, **{'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': '1900'}),
+    Answer({}, 403, **{'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': '1900'}),
+])
+def test_a_used_up_allowance_is_waited_for(monkeypatch, refusal):
+    good = Answer({'data': {'r0': {'defaultBranchRef': {'target': {'history': history()}}}}})
+    answers, waits = [refusal, good], []
+
+    class Session:
+        def post(self, *args, **kwargs):
+            return answers.pop(0)
+
+    monkeypatch.setattr(activity.time, 'time', lambda: 1000)
+    monkeypatch.setattr(activity.time, 'sleep', waits.append)
+    assert activity._ask([('a/b', None)], ('2026-01-01', '2026-12-31'), 'token', Session()) == {('a/b', None): history()}
+    assert waits == [905]

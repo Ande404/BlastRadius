@@ -104,11 +104,19 @@ The results end up in `published/`: three small files with everything the websit
 | `meta.json` | Dates and totals |
 
 - **Size:** runs cover 10,000 packages by default. Set `USE_SAMPLE=false` in `.env` for the whole list of about 23,000.
-- **Cost:** nothing. npm, GitHub and OSV are free to read. Asking GitHub about 10,000 packages takes about 12 minutes and uses a small part of your hourly allowance.
+- **Cost:** nothing. npm, GitHub and OSV are free to read. Asking GitHub about 10,000 packages takes about 12 minutes and about 700 points. Your own login has 5,000 an hour, the monthly job 1,000; if they run out, the download waits for the next hour.
 - **Fresh data:** npm and GitHub answers are saved, so a rerun continues where it stopped. They are kept per month, in folders such as `data/raw/2026-12/`, and a new month starts from fresh downloads. Activity always covers the last 12 complete months; set `COMMIT_WINDOW_LAST_MONTH` in `.env` to repeat an older run.
 - **Warning:** notebook 05 erases the Neo4j database it connects to before loading.
 
 Tests: `.venv/bin/python -m pytest tests`
+
+### The monthly refresh
+
+On the 2nd of every month, [a GitHub Actions job](.github/workflows/monthly.yml) downloads fresh data, scores it, compares it with the live data and opens a pull request with a summary of what changed. Merging it updates `published/` and [rebuilds the website](.github/workflows/rebuild-website.yml); closing it skips the month. If a check fails there is no pull request, the site keeps its data, and GitHub sends an email.
+
+- **Run it by hand:** Actions > Monthly data > Run workflow. Tick *accept* only if a check failed and you know the change is real.
+- **Permissions:** the part that runs downloaded packages can only read the repo. Opening the pull request is a separate small job. It needs *Allow GitHub Actions to create and approve pull requests* under Settings > Actions > General.
+- **One secret:** `VERCEL_DEPLOY_HOOK`, the address that makes Vercel rebuild the website.
 
 ## Other limitations
 

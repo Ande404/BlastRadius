@@ -44,6 +44,22 @@ def is_human(who):
     return bool(who) and not is_bot(who.removeprefix('name:'))
 
 
+def seconds_to_wait(response, fallback):
+    """How long GitHub wants us to wait: what it says, or else until the hourly allowance is refilled."""
+    headers = response.headers
+    if headers.get('Retry-After'):
+        return int(headers['Retry-After'])
+    if headers.get('X-RateLimit-Remaining') == '0' and headers.get('X-RateLimit-Reset'):
+        wait = max(int(headers['X-RateLimit-Reset']) - time.time(), 0) + 5
+        print(f'  the hourly GitHub allowance is used up, waiting {wait / 60:.0f} minutes', flush=True)
+        return wait
+    return fallback
+
+
+def is_used_up(body):
+    return any(e.get('type') == 'RATE_LIMITED' for e in body.get('errors') or [])
+
+
 def _query(jobs, window):
     """jobs: [(repo, cursor)]. window: (first day, last day); first day None means no start."""
     start, end = window
@@ -72,7 +88,7 @@ def _ask(jobs, window, token, session):
         if r.status_code == 401:
             raise GitHubError('GitHub rejected the login. Run "gh auth login" again.')
         if r.status_code in (403, 429):                       # asked to slow down
-            time.sleep(int(r.headers.get('Retry-After', 30 * (attempt + 1))))
+            time.sleep(seconds_to_wait(r, 30 * (attempt + 1)))
             continue
         try:
             body = r.json()
@@ -80,9 +96,9 @@ def _ask(jobs, window, token, session):
             body = {}
         if r.ok and body.get('data'):
             break
-        if any(e.get('type') == 'RATE_LIMITED' for e in body.get('errors', [])):
-            raise GitHubError('The hourly GitHub allowance is used up. Run this again in an hour; '
-                              'saved answers are kept.')
+        if is_used_up(body):
+            time.sleep(seconds_to_wait(r, 60))
+            continue
         if len(jobs) > 1:                                     # too heavy for one request: split it
             half = len(jobs) // 2
             return {**_ask(jobs[:half], window, token, session),
