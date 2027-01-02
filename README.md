@@ -2,6 +2,12 @@
 
 **Which npm packages would do the most damage if they were abandoned or hijacked?**
 
+**[Explore the live map](https://blast-radius-wheat.vercel.app)**: every mountain is a package, and the more the others rely on it, the higher it stands.
+
+[![The blast radius of tslib on the map: 885 packages affected, 9% of all packages here](docs/blast-radius.jpg)](https://blast-radius-wheat.vercel.app/#hijack=tslib)
+
+*If `tslib` were hijacked, 885 of the 10,000 packages would be affected (December 2026 data).*
+
 A modern JavaScript app pulls in hundreds of packages, many looked after by one person. BlastRadius maps the most used npm packages as a graph and scores each one on two separate questions:
 
 - **Abandonment:** if this breaks, will anyone fix it?
@@ -95,7 +101,7 @@ The code lives in `pipeline/`, one file per stage. Notebooks 01 to 04 run those 
 | `pipeline/check.py`, `pipeline/publish.py` | Compare with the live data, and publish only if it looks sane |
 | `utils/rules.py` | The edge-case rules, in plain Python |
 
-The results end up in `published/`: three small files with everything the website shows. The website itself, an interactive mountain map, lives in a separate private repo and only reads those files.
+The results end up in `published/`: three small files with everything the website shows. [The website](https://blast-radius-wheat.vercel.app), an interactive mountain map, lives in a separate private repo and only reads those files.
 
 | File | What is in it |
 |---|---|
