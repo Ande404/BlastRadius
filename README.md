@@ -78,6 +78,7 @@ python3.11 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env        # fill in your Neo4j login
 .venv/bin/python -m pipeline.run       # everything up to the scores, in one go
+.venv/bin/python -m pipeline.publish   # check the results and write the website's files
 .venv/bin/jupyter lab                  # or run notebooks 00 to 06 in order
 ```
 
@@ -89,7 +90,18 @@ The code lives in `pipeline/`, one file per stage. Notebooks 01 to 04 run those 
 | `pipeline/graph.py` | Build the graph (Spark) |
 | `pipeline/score.py` | PageRank, bus factor, account reach and the two scores (Spark) |
 | `pipeline/enrich.py` | Add vulnerabilities, count what sits downstream |
+| `pipeline/world.py` | Where each package stands on the website's map |
+| `pipeline/export.py` | Turn the results into the small files the website loads |
+| `pipeline/check.py`, `pipeline/publish.py` | Compare with the live data, and publish only if it looks sane |
 | `utils/rules.py` | The edge-case rules, in plain Python |
+
+The results end up in `published/`: three small files with everything the website shows. The website itself, an interactive mountain map, lives in a separate private repo and only reads those files.
+
+| File | What is in it |
+|---|---|
+| `packages.json` | Scores, activity and place on the map, one list per column, most important package first |
+| `links.bin` | Which package needs which (gzip, pairs of 16-bit positions in that list) |
+| `meta.json` | Dates and totals |
 
 - **Size:** runs cover 10,000 packages by default. Set `USE_SAMPLE=false` in `.env` for the whole list of about 23,000.
 - **Cost:** nothing. npm, GitHub and OSV are free to read. Asking GitHub about 10,000 packages takes about 12 minutes and uses a small part of your hourly allowance.

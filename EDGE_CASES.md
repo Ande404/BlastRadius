@@ -223,6 +223,25 @@ Takeover impact did not change, and 88% of abandonment scores moved by less than
 - *Keep the archive and end the window in July 2026.* Pro: no change. Con: the data gets older every month, so a monthly update would be pointless.
 - *Credit the person who merged each pull request.* Pro: closer to who looks after the project. Con: many more requests, and it misses work committed directly.
 
+### The next source that quietly loses data
+Nothing failed when the archive lost its push events. The numbers were simply wrong, and a monthly job would have published them.
+
+**★ Check before publishing, and keep the live data if a check fails**
+- Count the active repos per day. More than 6 days with under half the usual activity for that weekday stops the update. Real 2026 data has two such days, January 1 and 2.
+- Compare with the live data: packages, links, the share without human activity, the top 20 and open vulnerabilities may only move a little.
+
+**Tried on real data**
+
+| Simulated fault | Result |
+|---|---|
+| 4 of every 5 days missing since mid-August | stopped |
+| One week missing | stopped |
+| 80% of commits missing since mid-August | stopped |
+| One repo in ten missing | stopped |
+| 60% of commits missing at random since mid-August | **published** |
+
+**Known limit.** The last row shows what still gets through: commits that disappear evenly, across all days and repos. Every change is therefore also summarised for a person to read before it goes live.
+
 ---
 
 ## Still to do

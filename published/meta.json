@@ -1,0 +1,19 @@
+{
+  "asOf": "2026-12-31",
+  "activityFrom": "2026-01-01",
+  "collectedOn": "2026-12-31",
+  "packages": 10000,
+  "ranked": 9740,
+  "links": 24705,
+  "awake": {
+    "12": 7431,
+    "6": 6931,
+    "3": 6172
+  },
+  "tiers": [
+    "LOW",
+    "MEDIUM",
+    "HIGH",
+    "CRITICAL"
+  ]
+}
