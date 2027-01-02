@@ -37,19 +37,21 @@ Dependabot or GitHub Actions pushing to a repo counts as an extra maintainer, so
 - *Ask the GitHub API for each account's type.* Pro: authoritative for registered apps. Con: tens of thousands of rate-limited calls; still misses bots on normal accounts.
 
 ### 2. Drive-by contributors
-Someone who pushed once counts the same as the lead developer. Nine one-time contributors plus one real maintainer gives a bus factor of 10.
+Someone who contributed once counts the same as the lead developer. Nine one-time contributors plus one real maintainer gives a bus factor of 10.
 
 **★ Count the fewest people who together make up 50% of the activity**
 - Pro: matches what "bus factor" means in the research literature; one-off contributors stop mattering. Good practice with Spark window functions.
-- Con: 50% is a convention; results shift with the threshold. Pushes are an uneven measure of work.
+- Con: 50% is a convention; results shift with the threshold. Commits are an uneven measure of work.
 
-We would measure activity as *days with a push*, so one busy day does not dominate.
+Activity is measured in *days with a commit*, so one busy day does not dominate.
+
+**People active on only one day are left out.** This became necessary when we moved from pushes to commits: one-time contributors cannot push, but they do write commits, and about two thirds of all contributors are active on a single day. Without them, the bus factor matches the earlier push-based one for 91% of repositories over the same months; with them, 79%. If nobody was active on a second day, the bus factor is 1.
 
 **Alternatives**
 - *Require at least N active days (e.g. 3).* Pro: very easy to explain. Con: a hard cut-off is unfair to small projects with little activity.
-- *Weight people by how recent and frequent their pushes are.* Pro: most detailed. Con: gives fractions such as 2.7 people, which are harder to explain.
+- *Weight people by how recent and frequent their commits are.* Pro: most detailed. Con: gives fractions such as 2.7 people, which are harder to explain.
 
-**A limit no option removes:** we see who *pushed*. When a maintainer merges someone's pull request, the maintainer gets the credit.
+**A limit no option removes:** we see who *wrote* the commits. A maintainer who only reviews and merges does not show up.
 
 ### 3. Monorepos
 Many packages can live in one repo: 204 of the 900 share a repo, and 47 come from Jest alone. Each gets credit for everyone in the repo, even if one person looks after it. Separately, 10 packages were treated as having no repo because their link includes `/tree/main/packages/...`.
@@ -74,7 +76,7 @@ Some packages are tiny and complete, so silence is normal. 478 of 900 had no rel
 - Con: "looks finished" is our own rule. It lowers only the abandonment score: a finished package can still be hijacked, so takeover impact must not change.
 
 **Alternatives**
-- *Use open, unanswered issues and pull requests.* Pro: best evidence that someone is needed but absent. Con: more data to fetch, and issue activity in GitHub Archive has the same recent-gap risk as pushes.
+- *Use open, unanswered issues and pull requests.* Pro: best evidence that someone is needed but absent. Con: more data to fetch.
 - *Only count silence after 2–3 years.* Pro: one-line change. Con: slow to notice recent abandonment.
 - *Leave it and explain it in the report.* Pro: free. Con: the top of the list fills up with harmless packages.
 
@@ -91,7 +93,7 @@ To limit that con, the packages are saved to an `unranked` table with the reason
 
 **Corrected after the first real run.** We first treated a repo as missing when it never appeared in GitHub Archive, assuming it had been renamed or deleted. That caught 15% of packages. Checking 300 of those repos on GitHub showed that about 81% still existed under the same name, 15% had been renamed and 4% were gone. The rule would have hidden the most abandoned packages, so we now ask GitHub directly. With that change, 260 of 10,000 packages are left out: 194 list no repo, 42 have a deleted or private one, and 24 have no publisher data.
 
-**How long a quiet repo has been quiet.** When no person pushed during the window, we use GitHub's "last push" date if it falls before the window. That date does not say who pushed, so there are two more rules. If it falls inside the window and the archive shows no pushes at all, the archive missed it, and we use GitHub's date (211 packages). Otherwise we claim only what we know: quiet for the whole window.
+**How long a quiet repo has been quiet.** When no person committed during the window, we search the 100 commits before its end for the last one by a person. If those are all from bots, we use GitHub's "last push" date if it falls before the window, and otherwise claim only what we know: quiet for the whole window.
 
 **Alternatives**
 - *Score from the known signals and show a confidence level.* Pro: keeps every package visible. Con: scores based on different signals are not fully comparable.
@@ -199,6 +201,49 @@ Old npm packages can contain capitals: `JSONStream` and `jsonstream` are differe
 
 ---
 
+## Where activity comes from
+
+### GitHub Archive has gaps
+The first runs took activity from GitHub Archive through BigQuery. Since mid-August 2026 it has been missing most push events on many days, so a fresh run would have made healthy projects look abandoned. Even in good months it missed some pushes.
+
+**★ Read the commits from GitHub's own API**
+- Pro: complete, free, no Google account, and it says when a quiet repo was last touched by a person.
+- Con: it credits whoever *wrote* a commit, while the archive credited whoever *pushed* it. Maintainers who only merge disappear; one-time contributors appear.
+
+**What changed.** Before: archive, August 2025 to July 2026. After: GitHub's API, January to December 2026. So this shows the new source and the newer dates together.
+
+| 9,740 ranked packages | Before | After |
+|---|---|---|
+| No human activity in 12 months | 2,854 | 2,309 |
+| Bus factor of 1 or less | 7,894 | 6,784 |
+
+Takeover impact did not change, and 88% of abandonment scores moved by less than 0.02. The largest drops are active projects the archive had shown as quiet, such as `lexical`. The largest rise is `node-fetch`, where no person had committed for over three years.
+
+**Alternatives**
+- *Keep the archive and end the window in July 2026.* Pro: no change. Con: the data gets older every month, so a monthly update would be pointless.
+- *Credit the person who merged each pull request.* Pro: closer to who looks after the project. Con: many more requests, and it misses work committed directly.
+
+### The next source that quietly loses data
+Nothing failed when the archive lost its push events. The numbers were simply wrong, and a monthly job would have published them.
+
+**★ Check before publishing, and keep the live data if a check fails**
+- Count the active repos per day. More than 6 days with under half the usual activity for that weekday stops the update. Real 2026 data has two such days, January 1 and 2.
+- Compare with the live data: packages, links, the share without human activity, the top 20 and open vulnerabilities may only move a little.
+
+**Tried on real data**
+
+| Simulated fault | Result |
+|---|---|
+| 4 of every 5 days missing since mid-August | stopped |
+| One week missing | stopped |
+| 80% of commits missing since mid-August | stopped |
+| One repo in ten missing | stopped |
+| 60% of commits missing at random since mid-August | **published** |
+
+**Known limit.** The last row shows what still gets through: commits that disappear evenly, across all days and repos. Every change is therefore also summarised for a person to read before it goes live.
+
+---
+
 ## Still to do
 
-**Backtest.** Rebuild the scores from data that predates known attacks and see whether abandoned packages ranked high for abandonment. Takeover impact does not predict attacks, so past hijacks can only show how far the damage would have spread. It needs older GitHub and dependency data, so it needs its own BigQuery budget check.
+**Backtest.** Rebuild the scores from data that predates known attacks and see whether abandoned packages ranked high for abandonment. Takeover impact does not predict attacks, so past hijacks can only show how far the damage would have spread. It needs older GitHub and dependency data.

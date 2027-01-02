@@ -13,9 +13,10 @@ from utils.rules import (github_slug, in_range, is_affected, is_bot, looks_finis
 
 def test_bots():
     for bot in ('dependabot[bot]', 'Renovate-Bot', 'facebook-github-bot', 'k8s-ci-robot',
-                'svc-cli-bot-jsforce', 'aws-cdk-automation', 'Copilot', 'AgGitDeployment'):
+                'svc-cli-bot-jsforce', 'aws-cdk-automation', 'Copilot', 'AgGitDeployment', 'actions-user',
+                'cursor-agent', 'corvid-agent'):
         assert is_bot(bot), bot
-    for person in ('talbot', 'abbott', 'jordan-bott', 'carbonrobot', 'clauderic', 'lucia', 'cindy-ci1'):
+    for person in ('talbot', 'abbott', 'jordan-bott', 'carbonrobot', 'clauderic', 'lucia', 'cindy-ci1', 'agentnocorp'):
         assert not is_bot(person), person
     assert not is_bot(None) and not is_bot(float('nan'))
 

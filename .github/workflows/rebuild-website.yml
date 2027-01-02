@@ -1,0 +1,26 @@
+# New data on main: ask Vercel to rebuild the website, which lives in a private repo and reads published/.
+# The address to call is a secret, because anyone who has it can start a build. It can do nothing else.
+name: Rebuild the website
+
+on:
+  push:
+    branches: [main]
+    paths: ['published/**']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Call the deploy hook
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::The secret VERCEL_DEPLOY_HOOK is not set, so the website was not rebuilt."
+            exit 1
+          fi
+          curl --fail --silent --show-error --retry 3 --request POST "$HOOK" > /dev/null
