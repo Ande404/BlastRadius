@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -19,19 +20,20 @@ load_dotenv(ROOT / '.env')
 USE_SAMPLE = os.getenv('USE_SAMPLE', 'true').strip().lower() in ('1', 'true', 'yes')
 SAMPLE_SIZE = 10_000
 
-# The list of packages to study. Pinned, so a rerun studies the same ones. A newer version
-# changes the GitHub query, which is then billed again.
+# The list of packages to study. Pinned, so a rerun studies the same ones.
 NPM_HIGH_IMPACT_VERSION = '1.14.0'   # 23,003 packages, published 2026-12-07
 
-# GitHub Archive has holes. Since mid-August 2026 many days are missing most or all push
-# events (checked 2026-12-31 on our own query results). Counting that gap as "silence" would
-# make every repo look abandoned, so the 12-month window ends at the last complete month.
-# Notebook 01 lists the days with little data; check that before moving the window.
-COMMIT_WINDOW_FIRST_MONTH = '2025-08'
-COMMIT_WINDOW_LAST_MONTH = '2026-07'
-
-# BigQuery bills by the size of the columns read. Queries above this are refused.
-MAX_SCAN_GB = float(os.getenv('MAX_SCAN_GB', '200'))
+# Activity is measured over the last 12 complete months. To repeat an older run, set its last
+# month in .env, for example COMMIT_WINDOW_LAST_MONTH=2026-12.
+def commit_window(today=None):
+    """First and last day of the window, as 'YYYY-MM-DD' text."""
+    fixed = os.getenv('COMMIT_WINDOW_LAST_MONTH')
+    if fixed:
+        year, month = map(int, fixed.split('-'))
+        next_month = date(year + month // 12, month % 12 + 1, 1)
+    else:
+        next_month = (today or datetime.now(timezone.utc).date()).replace(day=1)
+    return str(next_month.replace(year=next_month.year - 1)), str(next_month - timedelta(days=1))
 
 # ----------------------------------------------------------------------- paths
 DATA = Path(os.getenv('BLAST_RADIUS_DATA') or ROOT / 'data')

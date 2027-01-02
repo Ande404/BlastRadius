@@ -9,13 +9,19 @@ import tarfile
 
 # ------------------------------------------------- 1. bots are not maintainers
 # GitHub Apps always end in "[bot]". Many bots run on ordinary accounts, usually with "bot",
-# "ci" or "automation" as a separate word in the name (pulumi-bot, k8s-ci-robot).
-BOT_WORDS = re.compile(r'(^|[-_])(bot|robot|ci|automation)([-_]|$)')
-# The rest, by hand. Includes AI coding agents, which push under their own account.
+# "ci", "automation" or "agent" as a separate word in the name (pulumi-bot, k8s-ci-robot).
+BOT_WORDS = re.compile(r'(^|[-_])(bot|robot|ci|automation|agent)([-_]|$)')
+# The rest, by hand. Includes AI coding agents, which commit under their own account.
 BOT_ACCOUNTS = {
     'copilot', 'claude', 'codex', 'robobun',
     'workers-devprod', 'elasticmachine', 'rushbot', 'excalibot', 'astrobot-houston',
-    'newrelic-node-agent-team', 'aggitdeployment',
+    'newrelic-node-agent-team', 'aggitdeployment', 'actions-user', 'amazon-auto', 'cursoragent',
+    'deepview-autofix', 'fxdrbot', 'logdnabot', 'osssecuritybot', 'sxzzbot', 'autocodeowners',
+    'chromiebot', 'codspeedbot', 'opentelemetrybot', 'openui5bot', 'huggingbot', 'speakeasybot',
+    'hassiebbot', 'azandabot', 'kirobotdev', 'verifybot', 'chromatic-release', 'ampagent', 'agentsvc',
+    # Names on commits that are not linked to a GitHub account
+    'github-action', 'github-copilot', 'jenkins', 'release-workflow', 'atlassian',
+    't3-code-service-user', 'luci-bisection@appspot.gserviceaccount.com',
     'greenkeeper', 'github-actions', 'web-flow', 'imgbot', 'allcontributors', 'dependabot-preview',
     'eslintbot', 'antfubot', 'asyncstoragebot', 'invertasebot', 'openfeaturebot', 'sassbot', 'yarnbot',
 }

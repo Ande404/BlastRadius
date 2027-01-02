@@ -32,8 +32,7 @@ A repository that still exists but had no human activity is **not** left out. Th
 ```
 npm-high-impact ─── which ~23,000 packages to study ────────┐
 npm registry ─── publishers, releases, dependencies ────────┤
-GitHub API ─── current repo name, last push, stars ─────────┤
-GitHub Archive (BigQuery) ── who pushed, and when ──────────┼─► 01 ingest
+GitHub API ─── current repo name, who committed and when ───┼─► 01 ingest
 OSV ─── vulnerabilities and malware reports ────────────────┘
                                                                │
 02 build the graph (Spark GraphFrames)  ◄──────────────────────┘
@@ -54,7 +53,7 @@ takeover impact = importance × (1 + account reach) / 2
 
 | Signal | Weight |
 |---|---|
-| Time since the last human push | 0.50 |
+| Time since the last human commit | 0.50 |
 | Time since the last npm release | 0.25 |
 | How few people do half the work (bus factor) | 0.25 |
 
@@ -66,24 +65,24 @@ Takeover impact measures **damage, not likelihood**. Whether an account or relea
 
 ### Details
 
-**How long has a repository been quiet?** We count from the last push by a person. If nobody pushed during the 12 months, we use GitHub's own "last push" date when it is older than that. If GitHub shows a push after the 12 months, we count the repository as quiet for the full year.
+**How long has a repository been quiet?** We count from the last commit by a person on the default branch. If nobody committed during the 12 months, we look further back for the last person who did. If we find only bots, we use GitHub's own "last push" date when it is older than the 12 months, and otherwise count the repository as quiet for the full year.
 
 Bots do not count as people. Packages that look finished (tiny, stable, no open vulnerability) get half the staleness penalty. The reasoning and the alternatives considered are in [EDGE_CASES.md](EDGE_CASES.md); the rules are in [utils/rules.py](utils/rules.py).
 
 ## Running it
 
-You need Python 3.11+, Java 17, 21 or 25, a GitHub login (`gh auth login`, or `GITHUB_TOKEN` in `.env`), a Google Cloud project (for BigQuery) and a Neo4j database (only for notebook 05). It runs on a laptop; no GPU is needed.
+You need Python 3.11+, Java 17, 21 or 25, a GitHub login (`gh auth login`, or `GITHUB_TOKEN` in `.env`) and a Neo4j database (only for notebook 05). It runs on a laptop; no GPU is needed.
 
 ```bash
 python3.11 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp .env.example .env        # fill in your project ID and Neo4j login
+cp .env.example .env        # fill in your Neo4j login
 .venv/bin/jupyter lab       # run notebooks 00 to 06 in order
 ```
 
 - **Size:** runs cover 10,000 packages by default. Set `USE_SAMPLE=false` in `.env` for the whole list of about 23,000.
-- **Cost:** BigQuery's first 1 TB each month is free. Every query prints its size first and is refused above `MAX_SCAN_GB` (200 by default). The one query in use reads about 82 GB. Results are saved, so a rerun is not billed again.
-- **Fresh data:** npm and GitHub answers are saved too. To fetch them again, delete `npm_records.jsonl` and `github_repos.jsonl` in `data/raw/`. The 12-month window is set in `utils/config.py`.
+- **Cost:** nothing. npm, GitHub and OSV are free to read. Asking GitHub about 10,000 packages takes about 12 minutes and uses a small part of your hourly allowance.
+- **Fresh data:** npm and GitHub answers are saved, so a rerun continues where it stopped. To fetch them again, delete `npm_records.jsonl` and `github_repos.jsonl` in `data/raw/`. Activity always covers the last 12 complete months; set `COMMIT_WINDOW_LAST_MONTH` in `.env` to repeat an older run.
 - **Warning:** notebook 05 erases the Neo4j database it connects to before loading.
 
 Tests for the rules: `.venv/bin/python -m pytest tests`
@@ -92,10 +91,10 @@ Tests for the rules: `.venv/bin/python -m pytest tests`
 
 - **Only widely used packages are included.** The graph covers the [npm-high-impact](https://github.com/wooorm/npm-high-impact) list: over 1 million downloads a week, or at least 500 dependents. Dependents and importance are counted within that list, and download counts are inflated by automated builds.
 - **The weights are a judgement**, and so is counting account reach as much as the package itself. They have not been tested against past incidents. A backtest on older data is the main next step.
-- **GitHub activity stops at July 2026.** Since mid-August 2026, GitHub Archive is missing most push events on many days, so activity is measured from August 2025 to July 2026. October 9 to 14, 2025 also has very little data.
-- **GitHub Archive misses some pushes on normal days too.** For 211 of the 10,000 packages, GitHub reports a push inside the window that the archive does not have; we use GitHub's date for those. Another 740 show no pushes in the window but were pushed to after it. They count as quiet for a year, which may be too harsh for some.
-- **Some bots will slip through.** Bots on ordinary accounts are found by name or from a hand-made list. Notebook 01 prints the accounts that push to the most repositories, to help spot new ones.
-- **Pushes are not the whole story.** Whoever merges a pull request gets the credit, not its author. In a repository with many packages, each package gets the people of the whole repository.
+- **We see who wrote the code, not who looked after it.** A maintainer who only reviews and merges other people's work does not show up, while a one-time contributor does. Only the default branch is read.
+- **Very busy repositories are sampled.** Above 1,000 commits in the year we read the newest 1,000. This affects 180 of the 5,513 repositories.
+- **Some bots will slip through.** Bots on ordinary accounts are found by name or from a hand-made list. Notebook 01 prints the accounts active in the most repositories, to help spot new ones.
+- **Monorepos share their people.** In a repository with many packages, each package gets the people of the whole repository.
 - **Takeover impact does not say who will be attacked.** `axios` was really hijacked in 2026, yet it scores low because its publisher controls nothing else on our list. The score also follows importance closely.
 - **"Looks finished" is our own rule**, and so is the hand-made list of shared company accounts.
 - **Account reach says nothing about trust.** A high value means a stolen account would hurt, not that its owner is careless.
